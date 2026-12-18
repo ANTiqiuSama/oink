@@ -800,3 +800,11 @@ body:has(.oink-app:is([data-view="main"], [data-view="panel"])) { background: tr
 .boot:is([data-tone="missing"],[data-tone="exited"]) .ok-empty__media { background: var(--ok-danger-soft); color: var(--ok-danger-text); }
 .boot:is([data-tone="rdp"],[data-tone="session"]) .ok-empty__media { background: var(--ok-info-soft); color: var(--ok-info-text); }
 .boot[data-tone="waiting"] .ok-empty__media { background: var(--ok-accent-soft); color: var(--ok-accent); }
+
+/* Touch screens: a quick one-finger drag on an element without touch-action is taken as a pan. WebKit (macOS 27 direct
+   touch) then sends pointercancel and wheel events, so the pointer-driven drags below never see a move. The arrangement
+   canvas already opts out; do the same for the other surfaces that are dragged with pointer events. */
+.win__titlebar,
+.resize-edges > div,
+.devs__list > li[data-id],
+[role="slider"] { touch-action: none; }
