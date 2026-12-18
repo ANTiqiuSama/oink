@@ -23,6 +23,7 @@ import { growArrangementView, SpringCamera, visibleArrangement } from './camera'
 import { SnapFeedback } from './haptics';
 import { compactScreens } from './compaction';
 import { projectScreenRect } from './renderGeometry';
+import { pressIsTouch } from '../window/touchPress';
 export interface ArrangementSettings {
     showHotZones: boolean;
     snapping: boolean;
@@ -324,7 +325,9 @@ export function Arrangement({ screens, platform = 'mac', geometryScreens = scree
         return { final, compacted };
     };
     const begin = (e: ReactPointerEvent, s: Screen, mode: 'move' | 'resize', corner?: Corner) => {
-        if (e.button !== 0 || drag.current || zoom <= 0)
+        // Arrangement edits reach every member. On a Mac touch screen a finger
+        // that meant to scroll or move the window must not drag screens.
+        if (e.button !== 0 || drag.current || zoom <= 0 || pressIsTouch())
             return;
         e.stopPropagation();
         // The press focuses the screen; that focus must not re-select it plainly.

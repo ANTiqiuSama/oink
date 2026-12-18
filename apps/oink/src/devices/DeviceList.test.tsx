@@ -67,6 +67,22 @@ describe('unavailable device row',()=>{
     fireEvent.keyDown(key,{key:'Enter',shiftKey:true});
     expect(toggle.mock.calls).toEqual([['keyboard','single'],['keyboard','double'],['keyboard','double']]);
   });
+  it('ignores a finger on a share icon but not the mouse or keyboard after it',()=>{
+    const toggle=vi.fn();
+    render(<OinkProvider><DeviceItem d={{...device,unknown:false,keyboard:'shared'}} now={0} selected={false} collapsed={false} onSelect={()=>{}} onToggle={toggle}/></OinkProvider>);
+    const key=screen.getByRole('button',{name:/Keyboard/});
+    window.__oinkTouchPress=(window.__oinkTouchPress??0)+1;window.__oinkTouchAt=performance.now();
+    fireEvent.pointerDown(key);
+    fireEvent.click(key,{detail:1});
+    fireEvent.click(key,{detail:2});
+    expect(toggle).not.toHaveBeenCalled();
+    // Keyboard activation (detail 0) is not a press.
+    fireEvent.click(key,{detail:0});
+    expect(toggle.mock.calls).toEqual([['keyboard','single']]);
+    fireEvent.pointerDown(key);
+    fireEvent.click(key,{detail:1});
+    expect(toggle.mock.calls).toEqual([['keyboard','single'],['keyboard','single']]);
+  });
   it('marks disabled keyboard and mouse with the ban badge',()=>{
     setLanguage('en');
     const {container}=render(<OinkProvider><DeviceItem d={{...device,keyboard:'disabled',mouse:'disabled'}} now={0} selected={false} collapsed={false} onSelect={()=>{}}/></OinkProvider>);

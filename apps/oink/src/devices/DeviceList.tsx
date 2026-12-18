@@ -12,6 +12,7 @@ import { PermissionHint, type PermissionHintKind } from '../permissions/Permissi
 import './devices.css';
 import { useCardLatency } from './useCardLatency';
 import { applyPlacement, placementFor, slotAt, stepPlacement, type Placement } from './reorder';
+import { pressIsTouch } from '../window/touchPress';
 type Tone = 'accent' | 'muted' | 'good' | 'bad' | 'warn';
 interface Indicator {
     glyph: GlyphName;
@@ -150,6 +151,10 @@ function StatusIcon({ ind, action, double, onActivate, tabbable, tooltip, permis
       </Tooltip>);
     }
     const onClick = (e: MouseEvent<HTMLButtonElement>) => {
+        // A finger brushing a share icon on a Mac touch screen must not flip the
+        // group's setting; the device menu still changes it on purpose.
+        if (e.detail > 0 && pressIsTouch())
+            return;
         // Whether a double-click exists is decided by the state its first click saw:
         // restoring a disabled input re-renders it as shared before the second click.
         if (e.detail === 2) {
@@ -318,7 +323,7 @@ function useReorder(online: Device[], enabled: boolean, onReorder: DeviceListPro
         Promise.resolve(onReorder(id, placement)).then(() => setTimeout(clear, 1500), clear);
     };
     const onPointerDown = (e: ReactPointerEvent<HTMLLIElement>, id: string) => {
-        if (!enabled || e.button !== 0 || e.ctrlKey || e.pointerType === 'touch' || (e.target as Element).closest(NOT_DRAGGABLE))
+        if (!enabled || e.button !== 0 || e.ctrlKey || e.pointerType === 'touch' || pressIsTouch() || (e.target as Element).closest(NOT_DRAGGABLE))
             return;
         const pointer = e.pointerId, startY = e.clientY;
         let active = false, slot = -1;

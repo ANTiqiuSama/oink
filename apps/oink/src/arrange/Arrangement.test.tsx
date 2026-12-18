@@ -197,6 +197,17 @@ describe('arrangement camera',()=>{
     settle();
     expect(cameraStore.get()?.zoom).toBeCloseTo(.452);
   });
+  it('never moves screens for a finger on a Mac touch screen',()=>{
+    const changed=vi.fn();
+    const {container}=render(<Arrangement screens={screens} onScreensChange={changed} selectedId="one" onSelect={()=>{}} settings={settings}/>);
+    const display=container.querySelector('.scr')!;
+    window.__oinkTouchPress=(window.__oinkTouchPress??0)+1;window.__oinkTouchAt=performance.now();
+    fireEvent.pointerDown(display,{button:0,clientX:300,clientY:300});
+    fireEvent.pointerMove(display,{clientX:420,clientY:330});
+    fireEvent.pointerUp(display,{clientX:420,clientY:330});
+    expect(changed).not.toHaveBeenCalled();
+    expect(container.querySelector('.arr')?.getAttribute('data-interacting')).toBeNull();
+  });
   it('preserves camera continuity on pointer events and smoothly refits after release',()=>{
     const changed=vi.fn();
     const {container}=render(<Arrangement screens={screens} onScreensChange={changed} selectedId="one" onSelect={()=>{}} settings={settings}/>);
