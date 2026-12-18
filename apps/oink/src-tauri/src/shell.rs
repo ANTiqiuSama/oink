@@ -273,6 +273,10 @@ fn builder(app: &AppHandle, view: View) -> WebviewWindowBuilder<'_, tauri::Wry, 
     let path = format!("index.html?view={}", view.label());
     let builder = WebviewWindowBuilder::new(app, view.label(), WebviewUrl::App(path.into()))
         .title("Oink")
+        // macOS: without this an inactive window's WKWebView refuses the first click (acceptsFirstMouse), and on a touch
+        // screen it refuses every touch of an inactive window, so none reaches the page until Oink is made active some
+        // other way. Clicking through also matches the panel, which never activates the app.
+        .accept_first_mouse(true)
         .initialization_script(crate::app::ERROR_REPORTER)
         .initialization_script(crate::system_locale::initialization_script());
     #[cfg(windows)]
