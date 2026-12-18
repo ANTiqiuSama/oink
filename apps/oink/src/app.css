@@ -800,3 +800,7 @@ body:has(.oink-app:is([data-view="main"], [data-view="panel"])) { background: tr
 .boot:is([data-tone="missing"],[data-tone="exited"]) .ok-empty__media { background: var(--ok-danger-soft); color: var(--ok-danger-text); }
 .boot:is([data-tone="rdp"],[data-tone="session"]) .ok-empty__media { background: var(--ok-info-soft); color: var(--ok-info-text); }
 .boot[data-tone="waiting"] .ok-empty__media { background: var(--ok-accent-soft); color: var(--ok-accent); }
+
+/* Mac touch screens: a one-finger pan the page does not opt out of becomes
+   scrolling. The title bar is a drag surface; AppKit moves the window there. */
+.win[data-platform="mac"] .win__titlebar { touch-action: none; }

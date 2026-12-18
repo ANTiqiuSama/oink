@@ -7,6 +7,8 @@ import { Button, Icon, Tooltip, mergeRefs, presets, speed } from 'oink-ui';
 import { useTrafficLightAlignment } from './useTrafficLightAlignment';
 import { OverlayScrollbar } from './OverlayScrollbar';
 import { quietActivationFocus } from './activationFocus';
+import { pressIsTouch } from './touchPress';
+import { useTitleTouchRegion } from './useTitleTouchRegion';
 export type Platform = 'mac' | 'win';
 export interface WindowState {
     maximized: boolean;
@@ -195,15 +197,38 @@ interface BarProps {
     end?: ReactNode;
     coverBar?: ReactNode;
 }
+// A second tap this soon and this close to the first zooms, as a double-click does.
+const DOUBLE_TAP_MS = 500;
+const DOUBLE_TAP_SLOP = 24;
 function MacTitlebar({ state, onMinimize, onToggleMaximize, onClose, extra, center, end, coverBar }: BarProps) {
     const bar = useRef<HTMLDivElement>(null);
     const offset = useTrafficLightAlignment(bar);
+    // A finger moves the window natively from the bar's empty area (main_window_touch.rs).
+    useTitleTouchRegion(bar, inTauri);
+    const tap = useRef<{ time: number; x: number; y: number } | null>(null);
     return (<div ref={bar} className="win__titlebar" style={{'--native-controls-offset': `${offset}px`} as CSSProperties} data-tauri-drag-region
       onMouseDown={e => {
         if (!inTauri || e.target !== e.currentTarget || e.button !== 0 || e.detail !== 1) return;
         e.preventDefault();
         e.stopPropagation();
-        void shell.startTitleDrag();
+        // A finger press has no mouse button for AppKit to drag with; the
+        // native touch recognizer has already taken over the move.
+        if (!pressIsTouch()) void shell.startTitleDrag();
+      }}
+      onClick={e => {
+        // Taps arrive as single clicks; two in a row zoom like a double-click.
+        // A double-click that comes through as one is left to onDoubleClick.
+        if (e.target !== e.currentTarget || e.detail !== 1 || !pressIsTouch()) {
+            tap.current = null;
+            return;
+        }
+        const last = tap.current;
+        if (last && e.timeStamp - last.time < DOUBLE_TAP_MS && Math.hypot(e.clientX - last.x, e.clientY - last.y) < DOUBLE_TAP_SLOP) {
+            tap.current = null;
+            onToggleMaximize();
+            return;
+        }
+        tap.current = { time: e.timeStamp, x: e.clientX, y: e.clientY };
       }}
       onDoubleClick={(e) => { if (e.target === e.currentTarget)
         onToggleMaximize(); }}>

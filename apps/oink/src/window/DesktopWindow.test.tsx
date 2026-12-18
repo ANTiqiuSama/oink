@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { OinkProvider } from 'oink-ui';
 import { shell } from '../api/client';
@@ -10,6 +10,7 @@ beforeAll(()=>{
   vi.stubGlobal('ResizeObserver',class {observe(){} disconnect(){}});
   Object.defineProperty(window,'matchMedia',{value:()=>({matches:false,addEventListener(){},removeEventListener(){}})});
 });
+beforeEach(()=>{vi.spyOn(shell,'titleTouchRegion').mockResolvedValue();});
 afterEach(()=>{cleanup();vi.restoreAllMocks();});
 describe('native macOS titlebar',()=>{
   it('applies the actual native centre to the macOS toolbar',async()=>{
@@ -42,6 +43,55 @@ describe('native macOS titlebar',()=>{
     expect(start).not.toHaveBeenCalled();
     expect(fireEvent.mouseDown(bar,{button:0,detail:1})).toBe(false);
     expect(start).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('macOS titlebar touch',()=>{
+  const finger=(target:Element)=>{window.__oinkTouchPress=(window.__oinkTouchPress??0)+1;window.__oinkTouchAt=performance.now();fireEvent.pointerDown(target);};
+  const mouse=(target:Element)=>fireEvent.pointerDown(target);
+  const titlebar=(onToggleMaximize=()=>{})=>{
+    vi.spyOn(shell,'titlebarCenter').mockResolvedValue(null);
+    const noop=()=>{};
+    const {container}=render(<OinkProvider><DesktopWindow platform="mac" state={{maximized:false,minimized:false,closed:false}} active title="Oink" onMinimize={noop} onToggleMaximize={onToggleMaximize} onClose={noop} onActivate={noop} navOpen onToggleNav={noop} nav={()=>null}>Canvas</DesktopWindow></OinkProvider>);
+    return container.querySelector('.win__titlebar')!;
+  };
+  it('leaves a finger press to the native touch move',()=>{
+    const start=vi.spyOn(shell,'startTitleDrag').mockResolvedValue();
+    const bar=titlebar();
+    finger(bar);
+    fireEvent.mouseDown(bar,{button:0,detail:1});
+    expect(start).not.toHaveBeenCalled();
+    mouse(bar);
+    fireEvent.mouseDown(bar,{button:0,detail:1});
+    expect(start).toHaveBeenCalledTimes(1);
+  });
+  it('zooms on two quick taps and on a double-click, never on single clicks',()=>{
+    const zoom=vi.fn();
+    const bar=titlebar(zoom);
+    finger(bar);
+    fireEvent.click(bar,{detail:1});
+    expect(zoom).not.toHaveBeenCalled();
+    finger(bar);
+    fireEvent.click(bar,{detail:1});
+    expect(zoom).toHaveBeenCalledTimes(1);
+    // A tap that AppKit already counts as a double-click zooms once, through dblclick.
+    finger(bar);
+    fireEvent.click(bar,{detail:1});
+    finger(bar);
+    fireEvent.click(bar,{detail:2});
+    fireEvent.doubleClick(bar,{detail:2});
+    expect(zoom).toHaveBeenCalledTimes(2);
+    // Mouse clicks still need a real double-click.
+    mouse(bar);
+    fireEvent.click(bar,{detail:1});
+    mouse(bar);
+    fireEvent.click(bar,{detail:1});
+    expect(zoom).toHaveBeenCalledTimes(2);
+  });
+  it('tells the shell where a finger may move the window',async()=>{
+    const bar=titlebar();
+    await waitFor(()=>expect(shell.titleTouchRegion).toHaveBeenCalled());
+    expect(bar.classList.contains('win__titlebar')).toBe(true);
   });
 });
 

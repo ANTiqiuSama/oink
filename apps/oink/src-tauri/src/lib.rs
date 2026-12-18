@@ -40,6 +40,8 @@ mod dock_controls;
 mod jump_controls;
 #[cfg(target_os = "macos")]
 mod main_window_macos;
+#[cfg(target_os = "macos")]
+mod main_window_touch;
 #[cfg(windows)]
 mod main_window_windows;
 #[cfg(any(target_os = "macos", windows))]

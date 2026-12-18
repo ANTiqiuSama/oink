@@ -315,6 +315,18 @@ pub fn shell_start_title_drag(window: tauri::WebviewWindow) -> Result<(), String
     Ok(())
 }
 
+/// The main window's title bar reports where a finger may move the window: its
+/// empty area, as page rects `[x, y, width, height]` minus the controls in it.
+#[tauri::command]
+pub fn shell_title_touch_region(window: tauri::WebviewWindow, areas: Vec<[f64; 4]>, holes: Vec<[f64; 4]>) {
+    #[cfg(target_os = "macos")]
+    if window.label() == View::Main.label() {
+        crate::main_window_touch::set_title_region(areas, holes);
+        return;
+    }
+    let _ = (window, areas, holes);
+}
+
 fn create_normal(app: &AppHandle, view: View) -> tauri::Result<()> {
     debug_assert!(view.normal());
     #[cfg(target_os = "macos")]
@@ -407,6 +419,7 @@ fn create_normal(app: &AppHandle, view: View) -> tauri::Result<()> {
         #[cfg(target_os = "macos")]
         if view == View::Main {
             crate::main_window_macos::prepare(&window)?;
+            crate::main_window_touch::attach(&window)?;
             crate::local_drop::attach(&window)?;
         }
         // React first acknowledges committed DOM/theme and fonts. On macOS,
@@ -642,6 +655,7 @@ pub fn window_destroyed(app: &AppHandle, label: &str) {
     #[cfg(target_os = "macos")]
     if label == "main" {
         crate::main_window_macos::closed();
+        crate::main_window_touch::detach();
     }
     if label == "panel" {
         #[cfg(target_os = "macos")]
