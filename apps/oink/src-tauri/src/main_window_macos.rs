@@ -24,6 +24,7 @@ type Observer = Retained<ProtocolObject<dyn NSObjectProtocol>>;
 thread_local! {
     static MONITORS: RefCell<Vec<Retained<AnyObject>>> = const { RefCell::new(Vec::new()) };
     static TITLE_DRAG: RefCell<Option<Rc<TitleDrag>>> = const { RefCell::new(None) };
+    static TOUCH_ORIGIN: Cell<Option<NSPoint>> = const { Cell::new(None) };
 }
 
 struct TitleDrag {
@@ -49,14 +50,20 @@ impl TitleDrag {
     }
 }
 
-pub fn start_title_drag(window: &WebviewWindow) -> tauri::Result<()> {
+/// Starts AppKit's window drag. Returns false when the press came from a touch screen: macOS 27 direct touch presses no
+/// mouse button and sends the page its mouse events without an NSEvent, so AppKit cannot drag; the page then moves the
+/// window itself through `touch_title_move`.
+pub fn start_title_drag(window: &WebviewWindow) -> tauri::Result<bool> {
     let mtm = MainThreadMarker::new().expect("main window on AppKit thread");
     let drag = TITLE_DRAG.with(|slot| slot.borrow().clone());
-    if let Some(drag) = drag
-        && drag.phase.get() == DragPhase::Idle
+    let Some(drag) = drag else { return Ok(true) };
+    let movable = drag.phase.get() == DragPhase::Idle
         && drag.native.isVisible()
-        && !drag.native.styleMask().contains(NSWindowStyleMask::FullScreen)
-        && NSEvent::pressedMouseButtons() & 1 != 0
+        && !drag.native.styleMask().contains(NSWindowStyleMask::FullScreen);
+    if movable && NSEvent::pressedMouseButtons() & 1 == 0 {
+        return Ok(false);
+    }
+    if movable
         && let Some(event) = NSApplication::sharedApplication(mtm).currentEvent()
         && event.windowNumber() == drag.native.windowNumber()
     {
@@ -72,6 +79,22 @@ pub fn start_title_drag(window: &WebviewWindow) -> tauri::Result<()> {
             drag.finish();
             return Err(error);
         }
+    }
+    Ok(true)
+}
+
+/// Moves the window by a touch drag on the title bar: `begin` records the frame origin, then each call places the window
+/// at that origin plus the finger's travel (page points, y down).
+pub fn touch_title_move(begin: bool, dx: f64, dy: f64) -> tauri::Result<()> {
+    let Some(drag) = TITLE_DRAG.with(|slot| slot.borrow().clone()) else { return Ok(()) };
+    if drag.native.styleMask().contains(NSWindowStyleMask::FullScreen) || !drag.native.isVisible() {
+        return Ok(());
+    }
+    if begin {
+        TOUCH_ORIGIN.with(|origin| origin.set(Some(drag.native.frame().origin)));
+    }
+    if let Some(origin) = TOUCH_ORIGIN.with(Cell::get) {
+        drag.native.setFrameOrigin(NSPoint::new(origin.x + dx, origin.y - dy));
     }
     Ok(())
 }

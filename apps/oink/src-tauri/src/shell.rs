@@ -304,14 +304,32 @@ pub fn shell_ready(app: AppHandle, window: tauri::WebviewWindow, generation: u32
 }
 
 #[tauri::command]
-pub fn shell_start_title_drag(window: tauri::WebviewWindow) -> Result<(), String> {
+pub fn shell_start_title_drag(window: tauri::WebviewWindow) -> Result<bool, String> {
     #[cfg(target_os = "macos")]
     if window.label() == View::Main.label() {
         let app = window.app_handle().clone();
-        return on_ui(&app, move || crate::main_window_macos::start_title_drag(&window))
-            .map_err(|error| error.to_string());
+        let native = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let result = native.clone();
+        on_ui(&app, move || {
+            result.store(crate::main_window_macos::start_title_drag(&window)?, std::sync::atomic::Ordering::Relaxed);
+            Ok(())
+        })
+        .map_err(|error| error.to_string())?;
+        return Ok(native.load(std::sync::atomic::Ordering::Relaxed));
     }
     let _ = window;
+    Ok(true)
+}
+
+#[tauri::command]
+pub fn shell_touch_title_move(window: tauri::WebviewWindow, dx: f64, dy: f64, begin: bool) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    if window.label() == View::Main.label() {
+        let app = window.app_handle().clone();
+        return on_ui(&app, move || crate::main_window_macos::touch_title_move(begin, dx, dy))
+            .map_err(|error| error.to_string());
+    }
+    let _ = (window, dx, dy, begin);
     Ok(())
 }
 

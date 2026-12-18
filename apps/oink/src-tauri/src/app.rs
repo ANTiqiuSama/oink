@@ -398,6 +398,7 @@ pub fn run() {
             crate::shell::shell_close,
             crate::shell::shell_titlebar_center,
             crate::shell::shell_start_title_drag,
+            crate::shell::shell_touch_title_move,
             crate::shell::shell_resize_panel,
             crate::shell::shell_show_panel,
             crate::commands::read_attribution,

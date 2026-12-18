@@ -32,7 +32,7 @@ describe('native macOS titlebar',()=>{
   });
   it('starts a native move only on a direct primary single press',()=>{
     vi.spyOn(shell,'titlebarCenter').mockResolvedValue(null);
-    const start=vi.spyOn(shell,'startTitleDrag').mockResolvedValue();
+    const start=vi.spyOn(shell,'startTitleDrag').mockResolvedValue(true);
     const noop=()=>{};
     const {container}=render(<OinkProvider><DesktopWindow platform="mac" state={{maximized:false,minimized:false,closed:false}} active title="Oink" onMinimize={noop} onToggleMaximize={noop} onClose={noop} onActivate={noop} navOpen onToggleNav={noop} nav={()=>null}>Canvas</DesktopWindow></OinkProvider>);
     const bar=container.querySelector('.win__titlebar')!;
@@ -42,6 +42,25 @@ describe('native macOS titlebar',()=>{
     expect(start).not.toHaveBeenCalled();
     expect(fireEvent.mouseDown(bar,{button:0,detail:1})).toBe(false);
     expect(start).toHaveBeenCalledTimes(1);
+  });
+  it('moves the window from the pointer stream when a touch screen gives AppKit nothing to drag',async()=>{
+    vi.spyOn(shell,'titlebarCenter').mockResolvedValue(null);
+    vi.spyOn(shell,'startTitleDrag').mockResolvedValue(false);
+    const move=vi.spyOn(shell,'touchTitleMove').mockResolvedValue();
+    const noop=()=>{};
+    const {container}=render(<OinkProvider><DesktopWindow platform="mac" state={{maximized:false,minimized:false,closed:false}} active title="Oink" onMinimize={noop} onToggleMaximize={noop} onClose={noop} onActivate={noop} navOpen onToggleNav={noop} nav={()=>null}>Canvas</DesktopWindow></OinkProvider>);
+    const bar=container.querySelector('.win__titlebar')!;
+    fireEvent.mouseDown(bar,{button:0,detail:1,screenX:100,screenY:50});
+    await Promise.resolve();await Promise.resolve();
+    window.dispatchEvent(new MouseEvent('pointermove',{screenX:130,screenY:70}));
+    await vi.waitFor(()=>expect(move).toHaveBeenCalledWith(30,20,true));
+    window.dispatchEvent(new MouseEvent('pointermove',{screenX:150,screenY:90}));
+    await vi.waitFor(()=>expect(move).toHaveBeenLastCalledWith(50,40,false));
+    window.dispatchEvent(new MouseEvent('pointerup'));
+    const calls=move.mock.calls.length;
+    window.dispatchEvent(new MouseEvent('pointermove',{screenX:400,screenY:400}));
+    await Promise.resolve();
+    expect(move).toHaveBeenCalledTimes(calls);
   });
 });
 

@@ -195,6 +195,31 @@ interface BarProps {
     end?: ReactNode;
     coverBar?: ReactNode;
 }
+// A touch screen (macOS 27 direct touch) presses no mouse button and gives AppKit no event to drag the window with.
+// Follow the page's own pointer stream instead (the title bar sets touch-action: none), one move in flight at a time.
+function touchMoveWindow(start: { x: number; y: number }) {
+    let latest: { x: number; y: number } | null = null;
+    let begun = false, busy = false, done = false;
+    const send = () => {
+        if (busy || !latest) return;
+        const point = latest;
+        latest = null;
+        busy = true;
+        const begin = !begun;
+        begun = true;
+        void shell.touchTitleMove(point.x - start.x, point.y - start.y, begin).finally(() => { busy = false; send(); });
+    };
+    const move = (e: PointerEvent) => { if (done) return; latest = { x: e.screenX, y: e.screenY }; send(); };
+    const stop = () => {
+        done = true;
+        window.removeEventListener('pointermove', move, true);
+        window.removeEventListener('pointerup', stop, true);
+        window.removeEventListener('pointercancel', stop, true);
+    };
+    window.addEventListener('pointermove', move, true);
+    window.addEventListener('pointerup', stop, true);
+    window.addEventListener('pointercancel', stop, true);
+}
 function MacTitlebar({ state, onMinimize, onToggleMaximize, onClose, extra, center, end, coverBar }: BarProps) {
     const bar = useRef<HTMLDivElement>(null);
     const offset = useTrafficLightAlignment(bar);
@@ -203,7 +228,8 @@ function MacTitlebar({ state, onMinimize, onToggleMaximize, onClose, extra, cent
         if (!inTauri || e.target !== e.currentTarget || e.button !== 0 || e.detail !== 1) return;
         e.preventDefault();
         e.stopPropagation();
-        void shell.startTitleDrag();
+        const start = { x: e.screenX, y: e.screenY };
+        void shell.startTitleDrag().then(native => { if (native === false) touchMoveWindow(start); });
       }}
       onDoubleClick={(e) => { if (e.target === e.currentTarget)
         onToggleMaximize(); }}>
