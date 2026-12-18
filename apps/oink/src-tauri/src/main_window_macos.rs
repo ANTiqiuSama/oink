@@ -87,6 +87,8 @@ struct Resize {
 // Match the 24-point CSS shadow gutter and its 4-point resize overhang.
 const SHADOW_GUTTER: f64 = 24.0;
 const RESIZE_OVERHANG: f64 = 4.0;
+// AppKit's own resize targets reach this far outside a window's frame.
+const EXTERIOR_MARGIN: f64 = 16.0;
 const MANUAL_MIN_WIDTH: f64 = 820.0 + SHADOW_GUTTER * 2.0;
 const MANUAL_MIN_HEIGHT: f64 = 560.0 + SHADOW_GUTTER * 2.0;
 
@@ -102,7 +104,25 @@ fn accepts_pointer(frame: NSRect, point: NSPoint, fullscreen: bool) -> bool {
         && point.y <= frame.origin.y + frame.size.height - inset
 }
 
-fn sync_mouse_region(native: &NSWindow, captured: &Cell<bool>) {
+/// Whether a point lies within AppKit's exterior resize margin of `frame`, the
+/// only place outside the visible window where a click could still land on it.
+fn near_frame(frame: NSRect, point: NSPoint) -> bool {
+    point.x >= frame.origin.x - EXTERIOR_MARGIN
+        && point.x <= frame.origin.x + frame.size.width + EXTERIOR_MARGIN
+        && point.y >= frame.origin.y - EXTERIOR_MARGIN
+        && point.y <= frame.origin.y + frame.size.height + EXTERIOR_MARGIN
+}
+
+/// Clicks pass through the shadow gutter and the exterior resize margin, and
+/// nowhere else: elsewhere outside the visible window no click can reach it.
+/// A touch screen (macOS 27 direct touch) never moves the pointer, and a window
+/// that ignores mouse events loses touches as well, so ignoring wherever the
+/// pointer happened to be left made every touch on Oink fall through.
+fn passes_clicks_through(frame: NSRect, point: NSPoint, fullscreen: bool) -> bool {
+    !accepts_pointer(frame, point, fullscreen) && near_frame(frame, point)
+}
+
+fn sync_mouse_region(native: &NSWindow, captured: &Cell<bool>, away: &Cell<bool>) {
     // A normal window stays ordered out while its DOM is prepared. Mouse
     // tracking must not make that hidden window interactive.
     if !native.isVisible() || native.alphaValue() == 0.0 {
@@ -115,18 +135,18 @@ fn sync_mouse_region(native: &NSWindow, captured: &Cell<bool>) {
     // Keep capture during a gesture begun in this window, even outside its
     // frame. A drag arriving from another app must still enter the content.
     if !captured.get() {
-        let ignore = !accepts_pointer(
-            native.frame(),
-            NSEvent::mouseLocation(),
-            native.styleMask().contains(NSWindowStyleMask::FullScreen),
-        );
+        let frame = native.frame();
+        let point = NSEvent::mouseLocation();
+        let fullscreen = native.styleMask().contains(NSWindowStyleMask::FullScreen);
+        let ignore = passes_clicks_through(frame, point, fullscreen);
         if native.ignoresMouseEvents() != ignore {
             native.setIgnoresMouseEvents(ignore);
-            if ignore {
-                // Release our last WebKit edge cursor when the window gives up
-                // mouse ownership; no native exterior cursor region remains.
-                NSCursor::arrowCursor().set();
-            }
+        }
+        let outside = !accepts_pointer(frame, point, fullscreen);
+        if away.replace(outside) != outside && outside {
+            // Release our last WebKit edge cursor when the pointer leaves the
+            // visible window; no native exterior cursor region remains.
+            NSCursor::arrowCursor().set();
         }
     }
 }
@@ -204,16 +224,18 @@ pub fn prepare(window: &WebviewWindow) -> tauri::Result<()> {
     TITLE_DRAG.with(|slot| *slot.borrow_mut() = Some(title_drag.clone()));
     native.setAcceptsMouseMovedEvents(true);
     let captured = Rc::new(Cell::new(false));
-    sync_mouse_region(&native, &captured);
+    let away = Rc::new(Cell::new(false));
+    sync_mouse_region(&native, &captured, &away);
     let global_native = native.clone();
     let global_captured = captured.clone();
+    let global_away = away.clone();
     let global_drag = title_drag.clone();
     let global = RcBlock::new(move |event: NonNull<NSEvent>| {
         // SAFETY: AppKit supplies a live event during this callback.
         if mouse_down(unsafe { event.as_ref() }.r#type()) {
             global_drag.finish();
         }
-        sync_mouse_region(&global_native, &global_captured);
+        sync_mouse_region(&global_native, &global_captured, &global_away);
     });
     let mouse_updates = NSEventMask::MouseMoved
         | NSEventMask::LeftMouseDragged
@@ -242,7 +264,7 @@ pub fn prepare(window: &WebviewWindow) -> tauri::Result<()> {
                 captured.set(true);
             }
         }
-        sync_mouse_region(&native, &captured);
+        sync_mouse_region(&native, &captured, &away);
         if kind == NSEventType::LeftMouseDown {
             if event.windowNumber() != native.windowNumber()
                 || native.styleMask().contains(NSWindowStyleMask::FullScreen)
@@ -404,6 +426,23 @@ mod tests {
             }
         }
         assert!(accepts_pointer(f, NSPoint::new(-400.0, 400.0), false));
+    }
+
+    #[test]
+    fn clicks_pass_through_only_near_the_window() {
+        let f = frame();
+        // The gutter and AppKit's exterior resize margin pass clicks through.
+        assert!(passes_clicks_through(f, NSPoint::new(f.origin.x + 4.0, 400.0), false));
+        assert!(passes_clicks_through(f, NSPoint::new(f.origin.x - 4.0, 400.0), false));
+        assert!(passes_clicks_through(f, NSPoint::new(-400.0, f.origin.y + f.size.height + 12.0), false));
+        // Content never does.
+        assert!(!passes_clicks_through(f, NSPoint::new(-400.0, 400.0), false));
+        // A pointer far from the window, where a touch screen leaves it, keeps
+        // the window taking touches.
+        assert!(!passes_clicks_through(f, NSPoint::new(f.origin.x + f.size.width + 400.0, 900.0), false));
+        assert!(!passes_clicks_through(f, NSPoint::new(-400.0, f.origin.y - 200.0), false));
+        // Fullscreen has no gutter: only the margin outside the frame remains.
+        assert!(!passes_clicks_through(f, NSPoint::new(f.origin.x + 4.0, 400.0), true));
     }
 
     #[test]
